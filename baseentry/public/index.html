@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GMod Base Entry Studio</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root { --bg:#eceae5; --panel:#fff; --ink:#1a1a1a; --soft:#6b6960; --line:#dcd8d0; --accent:#b05c3a; --sel:#2f7de1; --good:#1f8a4c; --bad:#c0392b;
+          --panel2:#f0ede7; --hover:#f4f1ea; --line2:#f2efe9; --chipbg:#eceae4; --selbg:#dcebfb; --glass:rgba(255,255,255,.9); --glass2:rgba(255,255,255,.8); --btntext:#fff; }
+  body.dark { --bg:#1b1a17; --panel:#232220; --ink:#e8e6e1; --soft:#9b988f; --line:#3a3831; --accent:#d0784e; --sel:#4c94ea; --good:#3cb371; --bad:#e0604e;
+          --panel2:#2c2b27; --hover:#32312c; --line2:#2c2b27; --chipbg:#35342e; --selbg:#28425f; --glass:rgba(35,34,32,.9); --glass2:rgba(35,34,32,.85); --btntext:#1b1a17; }
+  body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--ink); height:100vh; overflow:hidden; display:flex; }
+  button { font-family:inherit; cursor:pointer; }
+  #side { width:330px; min-width:330px; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  #brand { padding:12px 16px 6px; }
+  #brand h1 { font-size:14px; font-weight:800; letter-spacing:.5px; }
+  #brand .sub { font-size:10px; color:var(--soft); }
+  #tabs { display:flex; padding:0 12px; gap:14px; border-bottom:1px solid var(--line); }
+  .tab { border:none; background:none; font-size:11px; font-weight:800; letter-spacing:1px; color:var(--soft); padding:8px 0; border-bottom:2px solid transparent; }
+  .tab.active { color:var(--ink); border-bottom-color:var(--ink); }
+  .pane { flex:1; overflow-y:auto; padding:14px; display:none; }
+  .pane.active { display:block; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:11px; margin-bottom:11px; }
+  .card h3 { font-size:10px; letter-spacing:1.1px; color:var(--soft); font-weight:800; margin-bottom:9px; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+  .row label { font-size:12px; flex:1; }
+  .row .val { font-size:11px; color:var(--accent); font-weight:700; min-width:56px; text-align:right; }
+  input[type=range]{ flex:1.4; accent-color:var(--accent); }
+  select, input[type=text], input[type=number], input[type=password] { flex:1.4; padding:5px 7px; border:1px solid var(--line); border-radius:6px; font-size:12px; background:var(--panel); color:var(--ink); min-width:0; }
+  textarea { background:var(--panel); color:var(--ink); }
+  input[type=checkbox]{ accent-color:var(--accent); width:15px; height:15px; }
+  input[type=color]{ width:34px; height:24px; border:1px solid var(--line); border-radius:5px; background:var(--panel); }
+  .btn { width:100%; padding:8px; border:none; border-radius:8px; background:var(--ink); color:var(--btntext); font-weight:700; font-size:12.5px; }
+  .btn.ghost { background:var(--panel2); color:var(--ink); border:1px solid var(--line); font-weight:600; }
+  .btnrow { display:flex; gap:6px; }
+  .btnrow .btn { flex:1; }
+  .seg { display:flex; background:var(--panel2); border-radius:8px; padding:3px; margin-bottom:9px; }
+  .seg button { flex:1; border:none; background:none; font-size:11px; font-weight:700; padding:5px; border-radius:6px; color:var(--soft); }
+  .seg button.on { background:var(--panel); color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.12); }
+  #rules div { font-size:11px; margin-bottom:4px; display:flex; gap:6px; }
+  #rules .ok::before { content:'✓'; color:var(--good); font-weight:800; }
+  #rules .no::before { content:'✕'; color:var(--bad); font-weight:800; }
+  #gmodline { font-size:11px; color:var(--soft); margin-bottom:8px; }
+  .hint { font-size:10px; color:var(--soft); margin-top:6px; line-height:1.5; }
+  #credits a { color:var(--accent); font-weight:700; text-decoration:none; }
+  #credits a:hover { text-decoration:underline; }
+  /* library */
+  #libsearch { width:100%; margin-bottom:8px; }
+  #liblist { max-height:230px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; }
+  #liblist button { display:flex; align-items:center; gap:7px; width:100%; text-align:left; border:none; background:none; padding:4px 7px; font-size:11px; font-family:'Consolas',monospace; border-bottom:1px solid var(--line2); color:var(--ink); }
+  #liblist button:hover { background:var(--hover); }
+  #liblist button .thumb { width:34px; height:34px; flex:none; border-radius:5px; background:var(--chipbg); object-fit:contain; image-rendering:auto; }
+  #liblist button .thumb.mat { object-fit:cover; }
+  #liblist button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #liblist button .star { margin-left:auto; font-style:normal; font-size:14px; color:var(--soft); opacity:.55; padding:2px 3px; }
+  #liblist button .star:hover { opacity:1; }
+  #liblist button .star.on { color:#e2a33d; opacity:1; }
+  .swatch { width:22px; height:22px; flex:none; border-radius:4px; border:1px solid var(--line); background:var(--chipbg); object-fit:cover; }
+  .swatch.empty { visibility:hidden; }
+  /* groups */
+  #grouplist .g { border:1px solid var(--line); border-radius:8px; padding:7px 9px; margin-bottom:6px; font-size:12px; display:flex; align-items:center; gap:8px; }
+  #grouplist .g .nm { flex:1; font-weight:600; }
+  #grouplist .g button { border:none; background:var(--panel2); border-radius:5px; font-size:10px; padding:3px 6px; color:var(--soft); }
+  /* keybinds */
+  #keylist .kb { display:flex; align-items:center; justify-content:space-between; padding:5px 0; border-bottom:1px solid var(--line2); font-size:12px; }
+  #keylist .kb .k { font-family:'Consolas',monospace; font-size:11px; background:var(--panel2); border:1px solid var(--line); border-radius:5px; padding:2px 8px; min-width:64px; text-align:center; cursor:pointer; }
+  #keylist .kb .k.editing { background:var(--sel); color:#fff; }
+  /* right panel */
+  #right { width:290px; min-width:290px; background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; }
+  .rhead { font-size:10px; letter-spacing:1.1px; font-weight:800; color:var(--soft); padding:11px 14px 7px; }
+  #outliner { flex:1; overflow-y:auto; padding:0 8px 8px; min-height:120px; }
+  .oitem { display:flex; align-items:center; gap:6px; padding:4px 7px; font-size:11px; border-radius:6px; cursor:pointer; }
+  .oitem:hover { background:var(--hover); }
+  .oitem.sel { background:var(--selbg); }
+  .oitem .sw { width:11px; height:11px; border-radius:3px; border:1px solid rgba(0,0,0,.15); flex-shrink:0; }
+  .oitem .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .oitem .rl { font-size:9px; color:var(--soft); font-family:Consolas,monospace; }
+  .oitem .eye { color:var(--soft); font-size:11px; }
+  .ogroup { font-size:9px; font-weight:800; letter-spacing:.6px; color:var(--soft); padding:8px 7px 2px; }
+  #propbox { max-height:44vh; overflow-y:auto; padding:0 14px 14px; }
+  /* stage */
+  #stage { flex:1; position:relative; }
+  #view { width:100%; height:100%; display:block; }
+  #views { position:absolute; top:12px; right:12px; display:flex; gap:5px; }
+  #views button { border:1px solid var(--line); background:var(--glass); border-radius:7px; font-size:10px; font-weight:800; letter-spacing:.5px; color:var(--soft); padding:6px 9px; }
+  #views button:hover { color:var(--ink); }
+  #hud { position:absolute; top:12px; left:12px; font-size:11px; font-family:'Consolas',monospace; color:var(--soft); background:var(--glass2); border:1px solid var(--line); border-radius:8px; padding:6px 10px; pointer-events:none; }
+  #hud b { color:var(--ink); }
+  #toast { position:absolute; bottom:18px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--btntext); font-size:12px; padding:9px 16px; border-radius:999px; opacity:0; transition:.25s; pointer-events:none; }
+  #toast.show { opacity:1; }
+  #help { position:absolute; inset:0; background:rgba(20,20,18,.55); display:none; align-items:center; justify-content:center; z-index:20; }
+  #help.show { display:flex; }
+  #help .box { background:var(--panel); border-radius:14px; padding:22px 26px; max-width:520px; box-shadow:0 20px 50px rgba(0,0,0,.3); }
+  #help h2 { font-size:18px; margin-bottom:12px; }
+  #help table { width:100%; font-size:12.5px; border-collapse:collapse; }
+  #help td { padding:3px 8px; }
+  #help td:first-child { font-family:'Consolas',monospace; color:var(--accent); white-space:nowrap; width:130px; }
+  #help .close { margin-top:14px; }
+</style>
+</head>
+<body>
+  <aside id="side">
+    <div id="brand" style="display:flex;align-items:flex-start;gap:9px">
+      <img src="logo.svg" alt="" style="width:34px;height:34px;border-radius:8px;flex:none">
+      <div style="flex:1"><h1>BASE ENTRY STUDIO</h1><div class="sub">Generate rule-compliant GMod entrances, then edit by hand.</div></div>
+      <button id="theme-toggle" title="toggle dark mode" style="border:1px solid var(--line);background:var(--panel2);color:var(--soft);border-radius:7px;font-size:13px;padding:3px 8px">◐</button>
+    </div>
+    <div id="tabs">
+      <button class="tab active" data-pane="gen">GENERATE</button>
+      <button class="tab" data-pane="edit">EDIT</button>
+      <button class="tab" data-pane="groups">GROUPS</button>
+      <button class="tab" data-pane="keys">KEYS</button>
+    </div>
+
+    <!-- GENERATE -->
+    <section class="pane active" id="pane-gen">
+      <div class="card">
+        <h3>AI DESIGN (CLAUDE)</h3>
+        <textarea id="ai-prompt" rows="3" placeholder="describe the entry — e.g. 'tight solo base entrance, 2 doors, concrete walls, red metal doors, 4 shooting holes on the left, a KOS sign'" style="width:100%;border:1px solid var(--line);border-radius:7px;padding:7px;font-size:12px;font-family:inherit;resize:vertical"></textarea>
+        <div class="row" style="margin-top:7px"><label>API key</label><input type="password" id="ai-key" placeholder="sk-ant-… (stored locally)"></div>
+        <button class="btn" id="btn-ai" style="margin-top:4px">Design with Claude</button>
+        <div class="hint" id="ai-status">Claude fills in the settings below, then you can tweak or edit.</div>
+      </div>
+      <div class="card">
+        <h3>DIMENSIONS</h3>
+        <div class="row"><label>Interior width</label><input type="range" id="c-width" min="6" max="12" value="8"><span class="val" id="v-width"></span></div>
+        <div class="row"><label>Interior height</label><input type="range" id="c-height" min="8" max="14" value="9"><span class="val" id="v-height"></span></div>
+        <div class="row"><label>Length (blocks)</label><input type="range" id="c-length" min="2" max="16" value="5"><span class="val" id="v-length"></span></div>
+      </div>
+      <div class="card">
+        <h3>DEFENSE</h3>
+        <div class="row"><label>Fading doors</label><input type="range" id="c-doors" min="1" max="3" value="2"><span class="val" id="v-doors"></span></div>
+        <div class="row"><label>Shooting holes</label><input type="range" id="c-holes" min="0" max="8" value="2"><span class="val" id="v-holes"></span></div>
+        <div class="row"><label>Solo base (allows 3 doors)</label><input type="checkbox" id="c-solo"></div>
+      </div>
+      <div class="card">
+        <h3>MATERIALS</h3>
+        <div id="gmodline">checking GMod…</div>
+        <div class="row"><label>Wall colour</label><input type="color" id="c-wallcolor" value="#d6d3cd"></div>
+        <div class="row"><label>Wall material</label><img class="swatch empty" id="wallmat-prev" alt=""><select id="c-wallmat"><option value="">(none)</option></select></div>
+        <div class="row"><label>Door colour</label><input type="color" id="c-doorcolor" value="#b05c3a"></div>
+        <div class="row"><label>Door material</label><img class="swatch empty" id="doormat-prev" alt=""><select id="c-doormat"><option value="">(none)</option></select></div>
+      </div>
+      <button class="btn" id="btn-generate">Generate entry ↺</button>
+      <div class="hint">Generating replaces the current build. Then switch to EDIT to tweak by hand.</div>
+      <div class="card" style="margin-top:11px"><h3>RULES CHECK</h3><div id="rules"></div></div>
+    </section>
+
+    <!-- EDIT -->
+    <section class="pane" id="pane-edit">
+      <div class="card">
+        <h3>TOOL</h3>
+        <div class="seg" id="toolseg">
+          <button data-tool="select" class="on">Select</button>
+          <button data-tool="translate">Move (G)</button>
+          <button data-tool="rotate">Rotate (R)</button>
+        </div>
+        <div class="row"><label>Snap</label><select id="c-snapmode"><option value="grid">Grid (12u + 90°)</option><option value="nearest">Nearest prop</option><option value="off">Off</option></select></div>
+        <div class="row"><label>Local axes</label><input type="checkbox" id="c-local"></div>
+        <div class="btnrow"><button class="btn ghost" id="b-dup">Duplicate</button><button class="btn ghost" id="b-del">Delete</button></div>
+        <div class="hint">Drag a gizmo arrow to move on one axis. Hold <b>Ctrl</b> while dragging to lock to the axis you push along.</div>
+      </div>
+      <div class="card">
+        <h3>MOUNT PROP</h3>
+        <div class="seg" id="libseg"><button data-lib="plates" class="on">Plates</button><button data-lib="props">Props</button><button data-lib="materials">Mats</button><button data-lib="favs" title="favourites">★</button></div>
+        <input type="text" id="libsearch" placeholder="search plates…">
+        <div id="liblist"></div>
+        <div class="hint" id="libhint">Click to add at the view centre; it spawns selected.</div>
+      </div>
+      <div class="card">
+        <h3>IMPORT / OUTPUT</h3>
+        <button class="btn ghost" id="btn-import" style="margin-bottom:6px">Import AdvDupe2 dupe…</button>
+        <input type="file" id="import-file" accept=".txt" style="display:none">
+        <div class="hint">Load a .txt dupe from data/advdupe2 to edit or extend it.</div>
+      </div>
+      <div class="card">
+        <h3>PREVIEW</h3>
+        <div class="row"><label>Hide roof</label><input type="checkbox" id="c-hideroof"></div>
+        <div class="row"><label>Players — 2× scale ref</label><input type="checkbox" id="c-players"></div>
+        <div class="row"><label>Show hitbox (32×32×72)</label><input type="checkbox" id="c-hitbox" checked></div>
+        <div class="row"><label>Crouched pose</label><input type="checkbox" id="c-crouch"></div>
+        <div class="hint">Players &amp; hitboxes are reference only — never exported to the dupe.</div>
+      </div>
+    </section>
+
+    <!-- GROUPS -->
+    <section class="pane" id="pane-groups">
+      <div class="card">
+        <h3>GROUPS</h3>
+        <div class="btnrow" style="margin-bottom:9px"><button class="btn ghost" id="b-group">Group selection</button><button class="btn ghost" id="b-ungroup">Ungroup</button></div>
+        <div id="grouplist"></div>
+        <div class="hint">Grouping lets you select and move parts together (walls, a door assembly, etc.).</div>
+      </div>
+    </section>
+
+    <!-- KEYS -->
+    <section class="pane" id="pane-keys">
+      <div class="card">
+        <h3>KEY BINDINGS</h3>
+        <div id="keylist"></div>
+        <button class="btn ghost" id="b-resetkeys" style="margin-top:10px">Reset to defaults</button>
+        <div class="hint">Click a key, then press the new combo. Esc cancels.</div>
+      </div>
+    </section>
+
+    <div style="padding:12px; border-top:1px solid var(--line)">
+      <div class="row" style="margin-bottom:7px"><label>File name</label><input type="text" id="exportname" placeholder="base entry" style="flex:2"></div>
+      <button class="btn" id="btn-export">Export to GMod (AD2)</button>
+      <div class="btnrow" style="margin-top:6px">
+        <button class="btn ghost" id="btn-savedupedit">Save .dupedit</button>
+        <button class="btn ghost" id="btn-loaddupedit">Open .dupedit</button>
+      </div>
+      <input type="file" id="dupedit-file" accept=".dupedit,.json" style="display:none">
+      <div class="hint" id="stats"></div>
+      <div class="hint" id="autosave-line"></div>
+      <div class="hint" id="credits" style="margin-top:8px;border-top:1px solid var(--line2);padding-top:8px">
+        made by <a href="https://ax0rz0.xyz" target="_blank" rel="noopener">ax0rz0</a>
+        &nbsp;·&nbsp; <a href="https://buymeacoffee.com/ax0rz0" target="_blank" rel="noopener">☕ buy me a coffee</a>
+      </div>
+    </div>
+  </aside>
+
+  <main id="stage">
+    <canvas id="view"></canvas>
+    <div id="hud"></div>
+    <div id="views">
+      <button data-v="iso">ISO</button><button data-v="front">FRONT</button><button data-v="side">SIDE</button><button data-v="top">TOP</button>
+    </div>
+    <div id="toast"></div>
+    <div id="help"><div class="box">
+      <h2>Controls</h2>
+      <table id="helptable"></table>
+      <button class="btn close" id="help-close">Close (H)</button>
+    </div></div>
+  </main>
+
+  <aside id="right">
+    <div class="rhead">OUTLINER</div>
+    <div id="outliner"></div>
+    <div class="rhead" style="border-top:1px solid var(--line)">PROPERTIES <span id="selcount" style="color:var(--accent)"></span></div>
+    <div id="propbox">
+      <div id="selbody" class="hint">Click a prop in the viewport or outliner. Shift-click to add to the selection.</div>
+      <div id="selprops" style="display:none">
+        <div class="row"><label>Model</label><span id="s-model" style="font-family:Consolas,monospace;font-size:10px;color:var(--soft);flex:1.6;text-align:right;overflow:hidden;text-overflow:ellipsis"></span></div>
+        <div class="row"><label>Pos X/Y/Z</label>
+          <input type="number" id="s-px" step="12" style="flex:.6"><input type="number" id="s-py" step="12" style="flex:.6"><input type="number" id="s-pz" step="12" style="flex:.6"></div>
+        <div class="row"><label>Rot P/Y/R</label>
+          <input type="number" id="s-ap" step="15" style="flex:.6"><input type="number" id="s-ay" step="15" style="flex:.6"><input type="number" id="s-ar" step="15" style="flex:.6"></div>
+        <div class="row"><label>Colour</label><input type="color" id="s-color"></div>
+        <div class="row"><label>Material</label><img class="swatch empty" id="s-matprev" alt=""><input list="matlist" id="s-mat" placeholder="type to search…" style="flex:1.6"><datalist id="matlist"></datalist></div>
+        <div class="row"><label>Opacity</label><input type="range" id="s-alpha" min="0" max="100" value="100"><span class="val" id="s-alphaval"></span></div>
+        <div class="row"><label>Role tag</label><select id="s-role"><option>wall</option><option>floor</option><option>ceiling</option><option>fading_door</option><option>shooting_window</option><option>keypad</option><option>sign</option><option>detail</option></select></div>
+      </div>
+    </div>
+  </aside>
+
+  <script src="/generator.js"></script>
+  <script type="importmap">
+  { "imports": {
+    "three": "/vendor/three/three.module.js",
+    "three/addons/": "/vendor/three/"
+  } }
+  </script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

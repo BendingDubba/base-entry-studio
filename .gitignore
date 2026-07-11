@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+out/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Temporary files
+*.tmp
+*.temp
+
+# Test outputs
+test_output/
+
+# Environment
+.env
+.env.local
+
+# Session / local-only
+.claude/
+baseentry/snap.png
+obj-to-props/gmod-config.json
+gmod-config.json
+LemonCloud_Pentest_Report.pdf

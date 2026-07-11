@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VibeDupe</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --bg: #f2f0ec;
+            --panel: #ffffff;
+            --ink: #141414;
+            --ink-soft: #6b6963;
+            --ink-faint: #a3a09a;
+            --line: #e4e1db;
+            --accent: #141414;
+            --good: #1fa860;
+            --bad: #c94f38;
+            --radius: 14px;
+        }
+
+        body {
+            font-family: 'Segoe UI Variable Display', 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--ink);
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .dots {
+            background-image: radial-gradient(rgba(20,20,20,0.10) 1px, transparent 1.2px);
+            background-size: 9px 9px;
+        }
+
+        button { font-family: inherit; cursor: pointer; }
+        button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        /* ── Top bar ─────────────────────────────── */
+        #topbar {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 10px 18px;
+            background: var(--bg);
+            border-bottom: 1px solid var(--line);
+            flex-shrink: 0;
+            z-index: 5;
+        }
+
+        .brand {
+            font-weight: 800;
+            letter-spacing: 3px;
+            font-size: 14px;
+            color: var(--ink);
+            user-select: none;
+        }
+
+        .seg {
+            display: flex;
+            background: #e9e6e0;
+            border-radius: 999px;
+            padding: 3px;
+        }
+        .seg button {
+            border: none;
+            background: transparent;
+            padding: 4px 14px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            color: var(--ink-soft);
+        }
+        .seg button.active {
+            background: var(--panel);
+            color: var(--ink);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+        }
+
+        #build-title {
+            flex: 1;
+            text-align: center;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--ink-soft);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #claude-status {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            color: var(--ink-soft);
+            visibility: hidden;
+        }
+        #claude-status .dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: var(--good);
+            animation: pulse 1.2s ease-in-out infinite;
+        }
+        @keyframes pulse { 50% { opacity: 0.35; } }
+
+        .bar-btn {
+            border: 1px solid var(--line);
+            background: var(--panel);
+            border-radius: 999px;
+            padding: 6px 16px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--ink);
+            transition: box-shadow 0.15s;
+        }
+        .bar-btn:hover:not(:disabled) { box-shadow: 0 2px 8px rgba(0,0,0,0.10); }
+        .bar-btn.dark { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+        /* ── Layout ──────────────────────────────── */
+        #main { display: flex; flex: 1; overflow: hidden; }
+
+        /* ── Side panel ──────────────────────────── */
+        #side {
+            width: 340px;
+            min-width: 340px;
+            background: var(--bg);
+            border-right: 1px solid var(--line);
+            display: flex;
+            flex-direction: column;
+        }
+
+        #side-tabs {
+            display: flex;
+            gap: 18px;
+            padding: 12px 18px 0;
+            flex-shrink: 0;
+        }
+        .side-tab {
+            border: none;
+            background: none;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 1.5px;
+            color: var(--ink-faint);
+            padding-bottom: 9px;
+            border-bottom: 2px solid transparent;
+        }
+        .side-tab.active { color: var(--ink); border-bottom-color: var(--ink); }
+
+        .pane { flex: 1; overflow-y: auto; padding: 14px 18px; display: none; }
+        .pane.active { display: block; }
+
+        /* chat entries */
+        .entry { margin-bottom: 14px; }
+        .entry .who {
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 1.5px;
+            color: var(--ink-faint);
+            margin-bottom: 4px;
+        }
+        .entry .body {
+            font-size: 13px;
+            line-height: 1.55;
+            color: var(--ink);
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .entry.user .body { font-weight: 600; }
+
+        .entry.thinking .thead {
+            display: flex; align-items: center; gap: 5px;
+            font-size: 10px; font-weight: 800; letter-spacing: 1.5px;
+            color: var(--ink-faint); cursor: pointer; margin-bottom: 4px;
+            user-select: none;
+        }
+        .entry.thinking .thead::before { content: '\2228'; font-size: 9px; }
+        .entry.thinking.collapsed .thead::before { content: '\203A'; }
+        .entry.thinking .body { color: var(--ink-soft); font-size: 12px; }
+        .entry.thinking.collapsed .body { display: none; }
+
+        .entry.tool {
+            display: flex; align-items: center; gap: 8px;
+            font-family: Consolas, monospace;
+            font-size: 11px;
+            color: var(--ink-soft);
+            margin: 8px 0;
+        }
+        .entry.tool .tname { font-weight: 700; color: var(--ink); }
+        .entry.tool .tstate.running { color: #c07f1f; }
+        .entry.tool .tstate.done { color: var(--good); }
+        .entry.tool .tstate.error { color: var(--bad); }
+        .entry.tool img {
+            width: 68px; height: 51px; object-fit: cover;
+            border-radius: 6px; border: 1px solid var(--line);
+        }
+
+        .entry.error .body { color: var(--bad); font-size: 12px; }
+
+        /* model + params panes */
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 14px;
+            margin-bottom: 12px;
+            font-size: 13px;
+        }
+        .card h4 {
+            font-size: 10px; font-weight: 800; letter-spacing: 1.5px;
+            color: var(--ink-faint); margin-bottom: 10px;
+        }
+        .stat-row { display: flex; justify-content: space-between; padding: 3px 0; }
+        .stat-row .k { color: var(--ink-soft); }
+        .stat-row .v { font-weight: 700; }
+
+        .field { margin-bottom: 10px; }
+        .field label {
+            display: block; font-size: 11px; font-weight: 700;
+            color: var(--ink-soft); margin-bottom: 4px;
+        }
+        .field input[type="password"], .field input[type="number"],
+        .field input[type="text"], .field select {
+            width: 100%;
+            padding: 7px 10px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: var(--panel);
+            color: var(--ink);
+            font-size: 13px;
+            font-family: inherit;
+        }
+        .field.inline { display: flex; align-items: center; gap: 8px; }
+        .field.inline label { margin: 0; flex: 1; }
+        input[type="checkbox"] { accent-color: var(--ink); width: 15px; height: 15px; }
+        .note { font-size: 11px; color: var(--ink-faint); line-height: 1.5; margin-top: 6px; }
+
+        /* ── Viewport ────────────────────────────── */
+        #viewport {
+            flex: 1;
+            position: relative;
+            background: var(--bg);
+        }
+        #viewport canvas { display: block; }
+
+        #gizmo {
+            position: absolute;
+            top: 14px; right: 14px;
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 4px;
+            z-index: 4;
+        }
+        #gizmo button {
+            border: 1px solid var(--line);
+            background: rgba(255,255,255,0.85);
+            border-radius: 7px;
+            font-size: 9px;
+            font-weight: 800;
+            letter-spacing: 1px;
+            color: var(--ink-soft);
+            padding: 6px 8px;
+        }
+        #gizmo button:hover { color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+
+        #hint {
+            position: absolute;
+            top: 14px; left: 14px;
+            font-size: 11px;
+            color: var(--ink-faint);
+            background: rgba(255,255,255,0.7);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 6px 10px;
+            pointer-events: none;
+            z-index: 4;
+        }
+
+        /* toasts */
+        #toasts {
+            position: absolute;
+            bottom: 92px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            z-index: 6;
+            pointer-events: none;
+        }
+        .toast {
+            display: flex; align-items: center; gap: 8px;
+            background: var(--ink);
+            color: #fff;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 8px 16px;
+            border-radius: 999px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+            animation: toastin 0.2s ease-out;
+        }
+        .toast::before {
+            content: ''; width: 7px; height: 7px; border-radius: 50%;
+            background: var(--good);
+        }
+        @keyframes toastin { from { opacity: 0; transform: translateY(8px); } }
+
+        /* chat input over viewport */
+        #chat-input-wrap {
+            position: absolute;
+            bottom: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(620px, calc(100% - 60px));
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 18px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.12);
+            padding: 10px 12px;
+            z-index: 5;
+        }
+        #chat-input {
+            flex: 1;
+            border: none;
+            outline: none;
+            resize: none;
+            background: transparent;
+            font-family: inherit;
+            font-size: 13px;
+            color: var(--ink);
+            max-height: 90px;
+            line-height: 1.4;
+        }
+        #chat-input::placeholder { color: var(--ink-faint); }
+        .send-btn {
+            border: none;
+            background: var(--ink);
+            color: #fff;
+            width: 32px; height: 32px;
+            border-radius: 50%;
+            font-size: 14px;
+            flex-shrink: 0;
+        }
+        #btn-stop { display: none; }
+        body.busy #btn-stop { display: block; }
+        body.busy #btn-send { display: none; }
+
+        /* ── Landing hero ────────────────────────── */
+        #landing {
+            position: absolute;
+            inset: 0;
+            background: var(--bg);
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+        }
+        body.editor #landing { display: none; }
+
+        #landing .land-top {
+            padding: 16px 22px;
+        }
+
+        #hero {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 0 24px 80px;
+        }
+        #hero h1 {
+            font-size: 52px;
+            font-weight: 900;
+            letter-spacing: -1.5px;
+            margin-bottom: 10px;
+        }
+        #hero .sub {
+            font-size: 14px;
+            color: var(--ink-soft);
+            margin-bottom: 26px;
+            text-align: center;
+            max-width: 520px;
+            line-height: 1.5;
+        }
+
+        #hero .mode-pills { margin-bottom: 18px; }
+
+        .prompt-card {
+            width: min(680px, 100%);
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 22px;
+            box-shadow: 0 14px 44px rgba(0,0,0,0.10);
+            padding: 18px 18px 12px;
+        }
+        #hero-prompt {
+            width: 100%;
+            border: none;
+            outline: none;
+            resize: none;
+            font-family: inherit;
+            font-size: 14px;
+            color: var(--ink);
+            min-height: 84px;
+            background: transparent;
+            line-height: 1.5;
+        }
+        #hero-prompt::placeholder { color: var(--ink-faint); }
+        .prompt-foot {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-top: 8px;
+        }
+        .prompt-foot .hintline {
+            font-family: Consolas, monospace;
+            font-size: 11px;
+            color: var(--ink-faint);
+        }
+        .riff {
+            border: none;
+            background: var(--ink);
+            color: #fff;
+            border-radius: 999px;
+            padding: 9px 22px;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        .riff:hover:not(:disabled) { transform: translateY(-1px); }
+
+        .ghost {
+            margin-top: 20px;
+            border: none;
+            background: none;
+            color: var(--ink-soft);
+            font-size: 12px;
+            text-decoration: underline;
+        }
+        .ghost:hover { color: var(--ink); }
+
+        #landing-error {
+            margin-top: 14px;
+            font-size: 12px;
+            color: var(--bad);
+            min-height: 16px;
+        }
+    </style>
+</head>
+<body class="dots">
+    <!-- Top bar (editor) -->
+    <div id="topbar">
+        <div class="brand">VIBEDUPE</div>
+        <div class="seg" id="view-seg">
+            <button id="mode-live" class="active">LIVE</button>
+            <button id="mode-cad">CAD</button>
+        </div>
+        <div id="build-title">Untitled build</div>
+        <div id="claude-status"><span class="dot"></span>CLAUDE IS WORKING</div>
+        <button class="bar-btn" id="btn-import">Import OBJ</button>
+        <button class="bar-btn dark" id="btn-export" disabled>Export AD2</button>
+    </div>
+
+    <!-- Main layout -->
+    <div id="main">
+        <div id="side">
+            <div id="side-tabs">
+                <button class="side-tab active" data-pane="chat">CHAT</button>
+                <button class="side-tab" data-pane="model">MODEL</button>
+                <button class="side-tab" data-pane="params">PARAMS</button>
+            </div>
+
+            <div class="pane active" id="pane-chat"></div>
+
+            <div class="pane" id="pane-model">
+                <div class="card">
+                    <h4>BUILD</h4>
+                    <div class="stat-row"><span class="k">Name</span><span class="v" id="m-name">-</span></div>
+                    <div class="stat-row"><span class="k">Boxes</span><span class="v" id="m-boxes">0</span></div>
+                    <div class="stat-row"><span class="k">Extents</span><span class="v" id="m-extents">-</span></div>
+                </div>
+                <div class="card">
+                    <h4>PROPS (CAD)</h4>
+                    <div class="stat-row"><span class="k">Props</span><span class="v" id="m-props">-</span></div>
+                    <div class="stat-row"><span class="k">Prop types</span><span class="v" id="m-types">-</span></div>
+                    <div class="stat-row"><span class="k">Truncated</span><span class="v" id="m-trunc">-</span></div>
+                    <div class="note">Switch to CAD view to pack the build into real PHX props.</div>
+                </div>
+            </div>
+
+            <div class="pane" id="pane-params">
+                <div class="card">
+                    <h4>CLAUDE</h4>
+                    <div class="field">
+                        <label>API key</label>
+                        <input type="password" id="p-key" placeholder="sk-ant-...">
+                    </div>
+                    <div class="field">
+                        <label>Model</label>
+                        <select id="p-model"></select>
+                    </div>
+                    <div class="note">Key is stored locally only. Fable 5 is the most capable (and priciest); Sonnet 5 is faster and cheaper.</div>
+                </div>
+                <div class="card">
+                    <h4>GMOD MATERIALS</h4>
+                    <div class="note" id="gmod-status">Checking for Garry's Mod…</div>
+                    <div class="field" style="margin-top:8px">
+                        <label>Install folder (blank = auto-detect)</label>
+                        <input type="text" id="gmod-dir" placeholder="…\steamapps\common\GarrysMod" spellcheck="false">
+                    </div>
+                    <button class="bar-btn" id="btn-gmod-apply" style="width:100%">Apply &amp; re-scan</button>
+                    <div class="note" style="margin-top:8px">Mounted materials become skins Claude can put on boxes, and export as material overrides on the props.</div>
+                </div>
+                <div class="card">
+                    <h4>EXPORT</h4>
+                    <div class="field">
+                        <label>Max props</label>
+                        <input type="number" id="p-maxprops" value="5000" min="100" max="50000" step="100">
+                    </div>
+                    <div class="field">
+                        <label>Paste height offset (Z)</label>
+                        <input type="number" id="p-zoffset" value="-160" min="-32000" max="32000" step="4">
+                    </div>
+                    <div class="field inline">
+                        <label>Weld props together</label>
+                        <input type="checkbox" id="p-weld" checked>
+                    </div>
+                    <div class="note">Height offset shifts where the build pastes relative to where you aim. Exports to garrysmod/data/advdupe2/obj2adv/</div>
+                </div>
+                <div class="card">
+                    <h4>OBJ IMPORT</h4>
+                    <div class="field">
+                        <label>Scale (units per OBJ unit)</label>
+                        <input type="number" id="p-scale" value="48" min="1" max="1000" step="1">
+                    </div>
+                    <div class="field">
+                        <label>Voxel size (12 = finest)</label>
+                        <input type="number" id="p-voxel" value="12" min="12" max="96" step="12">
+                    </div>
+                    <div class="field inline">
+                        <label>Fill interior</label>
+                        <input type="checkbox" id="p-fill" checked>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="viewport">
+            <div id="hint">LMB orbit &middot; RMB pan &middot; scroll zoom</div>
+            <div id="gizmo">
+                <button data-view="front">FRONT</button>
+                <button data-view="right">RIGHT</button>
+                <button data-view="top">TOP</button>
+                <button data-view="iso_front_right">ISO</button>
+            </div>
+            <div id="toasts"></div>
+            <div id="chat-input-wrap">
+                <textarea id="chat-input" rows="1" placeholder="describe the build"></textarea>
+                <button class="send-btn" id="btn-send" title="Send">&#8594;</button>
+                <button class="send-btn" id="btn-stop" title="Stop Claude">&#9632;</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Landing hero -->
+    <div id="landing" class="dots">
+        <div class="land-top"><span class="brand">VIBEDUPE</span></div>
+        <div id="hero">
+            <h1>Describe the build.</h1>
+            <p class="sub">Talk it into shape, watch it become props, hit Riff, walk away, come back to a pasteable AdvDupe2 kit.</p>
+            <div class="seg mode-pills">
+                <button class="active">Type</button>
+                <button disabled title="coming soon">Sketch</button>
+            </div>
+            <div class="prompt-card">
+                <textarea id="hero-prompt" placeholder="a desktop lighthouse: tapered striped tower on a rock base, glass lantern room, red dome"></textarea>
+                <div class="prompt-foot">
+                    <span class="hintline">&#9166; riff &middot; shift&#9166; newline</span>
+                    <button class="riff" id="btn-riff">Riff &#8594;</button>
+                </div>
+            </div>
+            <div id="landing-error"></div>
+            <button class="ghost" id="btn-import-hero">or import an OBJ model instead</button>
+        </div>
+    </div>
+
+    <script src="renderer.js"></script>
+</body>
+</html>

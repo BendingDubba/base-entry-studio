@@ -1,0 +1,6 @@
+{
+  "name": "vibecad-frontend",
+  "private": true,
+  "type": "module",
+  "description": "VibeCAD frontend for the GMod dupe project - run from the repo root with npm start"
+}

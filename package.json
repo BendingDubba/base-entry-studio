@@ -1,0 +1,52 @@
+{
+  "name": "base-entry-studio",
+  "version": "1.0.0",
+  "description": "GMod base-entrance generator + editor with AdvDupe2 export",
+  "main": "baseentry/electron-main.js",
+  "author": "ax0rz0",
+  "homepage": "https://ax0rz0.xyz",
+  "license": "MIT",
+
+  "scripts": {
+    "start": "node baseentry/server.js",
+    "app": "electron .",
+    "editor": "electron main.js",
+    "vibecad": "node vibecad/server.js",
+    "icon": "node baseentry/scripts/make-icon.js",
+    "dist": "electron-builder --win portable"
+  },
+
+  "dependencies": {
+    "lzma": "^2.3.2"
+  },
+
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.0.0",
+    "three": "^0.160.0",
+    "firebase": "^10.7.1"
+  },
+
+  "build": {
+    "appId": "xyz.ax0rz0.baseentrystudio",
+    "productName": "Base Entry Studio",
+    "asar": true,
+    "directories": { "output": "dist" },
+    "files": [
+      "baseentry/**/*",
+      "!baseentry/dist/**",
+      "!baseentry/snap.png",
+      "obj-to-props/gmod-materials.js",
+      "obj-to-props/ad2encoder-local.js",
+      "ad2decoder.js",
+      "ad2encoder.js"
+    ],
+    "win": {
+      "icon": "baseentry/build/icon.ico",
+      "target": ["portable"]
+    },
+    "portable": {
+      "artifactName": "BaseEntryStudio.exe"
+    }
+  }
+}
