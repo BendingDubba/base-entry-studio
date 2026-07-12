@@ -16,30 +16,33 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xeceae5);
+scene.background = new THREE.Color(0xf3ede3);
+scene.fog = new THREE.Fog(0xf3ede3, 2600, 9000);
 const camera = new THREE.PerspectiveCamera(55, 1, 1, 40000);
 camera.position.set(320, 260, 360);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b4ac, 1.15));
-const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+scene.add(new THREE.HemisphereLight(0xfff3e0, 0xb89a78, 1.1));
+const sun = new THREE.DirectionalLight(0xffe8cc, 1.15);
 sun.position.set(300, 600, 220); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -900, right: 900, top: 900, bottom: -900, far: 3000 });
 sun.shadow.bias = -0.0005; scene.add(sun);
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.ShadowMaterial({ opacity: 0.13 }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.ShadowMaterial({ opacity: 0.16 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-let grid = new THREE.GridHelper(4000, 80, 0xcfcbc3, 0xdedad2);
+let grid = new THREE.GridHelper(4000, 80, 0xd8ab84, 0xe4d5bd);
 scene.add(grid);
 
 function applyTheme(dark) {
     document.body.classList.toggle('dark', dark);
     localStorage.setItem('be_theme', dark ? 'dark' : 'light');
-    scene.background.setHex(dark ? 0x1b1a17 : 0xeceae5);
+    const bg = dark ? 0x171310 : 0xf3ede3;
+    scene.background.setHex(bg);
+    scene.fog.color.setHex(bg);
     scene.remove(grid); grid.geometry.dispose(); grid.material.dispose();
-    grid = dark ? new THREE.GridHelper(4000, 80, 0x45433a, 0x302f29) : new THREE.GridHelper(4000, 80, 0xcfcbc3, 0xdedad2);
+    grid = dark ? new THREE.GridHelper(4000, 80, 0x5a4530, 0x342a1c) : new THREE.GridHelper(4000, 80, 0xd8ab84, 0xe4d5bd);
     scene.add(grid);
 }
 
