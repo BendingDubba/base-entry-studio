@@ -258,10 +258,21 @@ function renderOutliner() {
     if (!props.length) { el.innerHTML = '<div class="hint" style="padding:8px">No props yet. Generate, mount, or import.</div>'; return; }
     const grouped = new Map(), loose = [];
     for (const p of props) { if (p.group) { if (!grouped.has(p.group)) grouped.set(p.group, []); grouped.get(p.group).push(p); } else loose.push(p); }
+    const clampByte = (v) => Math.max(0, Math.min(255, Number(v) || 0));
     const row = (p) => {
         const d = document.createElement('div'); d.className = 'oitem' + (selected.has(p.id) ? ' sel' : '');
         const vis = meshes.get(p.id)?.visible !== false;
-        d.innerHTML = `<span class="sw" style="background:rgb(${p.color[0]},${p.color[1]},${p.color[2]})"></span><span class="nm">${p.model.split('/').pop().replace('.mdl', '')}</span><span class="rl">${p.role || ''}</span><span class="eye">${vis ? '●' : '○'}</span>`;
+        // built with DOM APIs (not innerHTML) — model/role/color can come from an imported
+        // dupe/.dupedit file, which is untrusted input and must never reach innerHTML raw
+        const sw = document.createElement('span'); sw.className = 'sw';
+        sw.style.background = `rgb(${clampByte(p.color[0])},${clampByte(p.color[1])},${clampByte(p.color[2])})`;
+        const nm = document.createElement('span'); nm.className = 'nm';
+        nm.textContent = String(p.model || '').split('/').pop().replace('.mdl', '');
+        const rl = document.createElement('span'); rl.className = 'rl';
+        rl.textContent = String(p.role || '');
+        const eye = document.createElement('span'); eye.className = 'eye';
+        eye.textContent = vis ? '●' : '○';
+        d.append(sw, nm, rl, eye);
         d.addEventListener('click', (e) => {
             if (e.target.classList.contains('eye')) { const m = meshes.get(p.id); if (m) m.visible = !m.visible; renderOutliner(); return; }
             if (e.shiftKey) toggleSel(p.id); else selectOnly(p.id);
@@ -492,7 +503,10 @@ function renderGroups() {
     if (!groups.length) { el.innerHTML = '<div class="hint">No groups yet.</div>'; return; }
     for (const g of groups) {
         const d = document.createElement('div'); d.className = 'g';
-        d.innerHTML = `<span class="nm">${g.name}</span><span style="color:var(--soft);font-size:10px">${g.ids.length}</span>`;
+        // g.name can come from an imported .dupedit file — untrusted, never innerHTML it raw
+        const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = String(g.name || 'group');
+        const count = document.createElement('span'); count.style.cssText = 'color:var(--soft);font-size:10px'; count.textContent = String((g.ids || []).length);
+        d.append(nm, count);
         const sel = document.createElement('button'); sel.textContent = 'select'; sel.onclick = () => { selected = new Set(g.ids); refreshSelectionVisual(); };
         const hide = document.createElement('button'); hide.textContent = 'hide'; hide.onclick = () => { const vis = meshes.get(g.ids[0])?.visible; g.ids.forEach(id => { const m = meshes.get(id); if (m) m.visible = !vis; }); };
         d.append(sel, hide); el.appendChild(d);
@@ -534,17 +548,38 @@ function dupeditState() {
     for (const p of props) { const i = modelInfo[p.model]; if (i) models[p.model] = { w: i.w, l: i.l, t: i.t, center: i.center }; }
     return { format: 'dupedit', version: 1, savedAt: new Date().toISOString(), name: exportName(), props, groups, nextId, nextGroup, models };
 }
+// .dupedit files are loaded straight from disk, bypassing the server entirely — a shared
+// file could carry a crafted `model`/`name` string, so validate before it ever reaches the
+// DOM (renderOutliner/renderGroups render these safely too, but don't trust either alone)
+const MODEL_RE = /^models\/[a-z0-9_/.\-]{1,180}\.mdl$/i;
+const isSafeModel = (m) => typeof m === 'string' && MODEL_RE.test(m) && !m.includes('..');
+const vec3 = (a, def) => Array.isArray(a) && a.length >= 3 && a.slice(0, 3).every(Number.isFinite) ? a.slice(0, 3) : def;
 function loadDupeditObj(o, srcLabel) {
     if (!o || o.format !== 'dupedit' || !Array.isArray(o.props)) { toast('not a valid .dupedit file'); return false; }
+    const cleanProps = o.props
+        .filter(p => p && isSafeModel(p.model) && Number.isFinite(p.id))
+        .map(p => ({
+            id: p.id, model: p.model, pos: vec3(p.pos, [0, 0, 0]), angle: vec3(p.angle, [0, 0, 0]),
+            color: vec3(p.color, [200, 200, 200]).map(c => Math.max(0, Math.min(255, Math.round(c)))),
+            alpha: Number.isFinite(p.alpha) ? Math.max(0, Math.min(255, p.alpha)) : 255,
+            material: typeof p.material === 'string' ? p.material.slice(0, 300) : null,
+            skin: Number.isFinite(p.skin) ? p.skin : 0,
+            role: typeof p.role === 'string' ? p.role.slice(0, 60) : 'detail',
+            class: typeof p.class === 'string' ? p.class.slice(0, 100) : null,
+            code: typeof p.code === 'string' ? p.code.slice(0, 20000) : null,
+            group: Number.isFinite(p.group) ? p.group : null,
+        }));
+    if (!cleanProps.length) { toast('no valid props found in file'); return false; }
     pushHistory();
     for (const [m, i] of Object.entries(o.models || {})) {
-        if (!modelInfo[m] && i && Number.isFinite(i.w)) modelInfo[m] = { model: m, name: m.split('/').pop().replace('.mdl', ''), w: i.w, l: i.l, t: i.t, center: i.center || [0, 0, 0], cat: 'prop' };
+        if (isSafeModel(m) && !modelInfo[m] && i && Number.isFinite(i.w)) modelInfo[m] = { model: m, name: m.split('/').pop().replace('.mdl', ''), w: i.w, l: i.l, t: i.t, center: vec3(i.center, [0, 0, 0]), cat: 'prop' };
     }
-    props = o.props; groups = Array.isArray(o.groups) ? o.groups : [];
-    nextId = o.nextId || props.reduce((m, p) => Math.max(m, p.id), 0) + 1;
-    nextGroup = o.nextGroup || groups.length + 1;
+    props = cleanProps;
+    groups = Array.isArray(o.groups) ? o.groups.filter(g => g && Number.isFinite(g.id) && Array.isArray(g.ids)).map(g => ({ id: g.id, name: typeof g.name === 'string' ? g.name.slice(0, 100) : 'group', ids: g.ids.filter(Number.isFinite) })) : [];
+    nextId = Number.isFinite(o.nextId) ? o.nextId : props.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+    nextGroup = Number.isFinite(o.nextGroup) ? o.nextGroup : groups.length + 1;
     selected = new Set();
-    setBuildName(o.name || 'base entry');
+    setBuildName(typeof o.name === 'string' ? o.name.slice(0, 200) : 'base entry');
     rebuildAll(); renderGroups(); frame();
     toast(`loaded ${props.length} props from ${srcLabel}`);
     return true;

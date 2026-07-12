@@ -145,11 +145,16 @@ async function handleImport(req, res) {
     let dec;
     try { dec = decodeAD2(buf); } catch (e) { return sendJSON(res, 422, { error: 'could not read dupe: ' + e.message }); }
 
+    // model strings come from an untrusted uploaded file — only pass through plausible
+    // GMod model paths so nothing exotic (HTML/script-ish content) reaches the client
+    const MODEL_RE = /^models\/[a-z0-9_/.\-]{1,180}\.mdl$/i;
+    const isSafeModel = (m) => MODEL_RE.test(m) && !m.includes('..');
+
     const ents = Array.isArray(dec.dupe.Entities) ? dec.dupe.Entities : Object.values(dec.dupe.Entities || {});
     const hullCache = new Map();
     const out = [];
     for (const e of ents) {
-        if (!e || !e.Model) continue;
+        if (!e || !e.Model || !isSafeModel(e.Model)) continue;
         const phys = e.PhysicsObjects && (e.PhysicsObjects[0] || e.PhysicsObjects['0']);
         const P = e.Pos || (phys && phys.Pos);
         const A = e.Angle || (phys && phys.Angle);
@@ -404,8 +409,10 @@ async function handleAIGenerate(req, res) {
     sendJSON(res, 200, { spec, model: MODEL });
 }
 
-// dev: save a canvas snapshot so it can be inspected as an image file
+// dev: save a canvas snapshot so it can be inspected as an image file. Loopback-only —
+// unauthenticated on a public deploy this would be an arbitrary-file-write endpoint.
 async function handleSnap(req, res) {
+    if (!isLocalRequest(req)) { res.writeHead(403); return res.end(); }
     try {
         const body = JSON.parse(await readBody(req));
         const b64 = String(body.dataUrl || '').replace(/^data:image\/png;base64,/, '');
@@ -415,15 +422,25 @@ async function handleSnap(req, res) {
     } catch (e) { sendJSON(res, 400, { error: e.message }); }
 }
 
+// true for requests from this machine (dev server / the Electron shell talking to its own
+// embedded server) — false for anyone reaching a publicly hosted instance over the internet
+function isLocalRequest(req) {
+    const ip = req.socket.remoteAddress || '';
+    return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
 http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (req.method === 'POST' && url.pathname === '/api/snap') return handleSnap(req, res);
     if (req.method === 'POST' && url.pathname === '/api/ai/generate') return handleAIGenerate(req, res);
     if (req.method === 'GET' && url.pathname === '/api/ai/status') return sendJSON(res, 200, { model: MODEL, hasKey: Boolean(process.env.ANTHROPIC_API_KEY) });
     if (req.method === 'POST' && url.pathname === '/api/export/ad2') return handleExport(req, res);
-    if (req.method === 'GET' && url.pathname === '/api/gmod/status') return sendJSON(res, 200, gmod.status());
+    if (req.method === 'GET' && url.pathname === '/api/gmod/status') { const { dir, ...pub } = gmod.status(); return sendJSON(res, 200, pub); }
     if (req.method === 'GET' && url.pathname === '/api/gmod/materials') return sendJSON(res, 200, { materials: gmod.materials });
     if (req.method === 'POST' && url.pathname === '/api/gmod/dir') {
+        // changes which GMod install the whole server mounts — loopback-only, otherwise any
+        // visitor on a public deploy could reconfigure/break the app for every other visitor
+        if (!isLocalRequest(req)) { res.writeHead(403); return res.end(); }
         return readBody(req).then(b => { let d = ''; try { d = JSON.parse(b).dir || ''; } catch {} sendJSON(res, 200, setGmodDir(process.cwd(), d || null)); });
     }
     if (req.method === 'GET' && url.pathname === '/api/gmod/tex') return handleTex(res, url);
