@@ -62,6 +62,7 @@ function buildDupe(name, props, opts = {}) {
         const alpha = Number.isFinite(p.alpha) ? p.alpha : 255;
         const pos = Vector(p.pos[0], p.pos[1], p.pos[2]);
         const ang = Angle(p.angle[0], p.angle[1], p.angle[2]);
+        const skin = Number.isFinite(p.skin) ? p.skin : 0;
         const mods = {
             colour: {
                 Color: { r: color[0], g: color[1], b: color[2], a: alpha },
@@ -70,13 +71,21 @@ function buildDupe(name, props, opts = {}) {
         };
         if (p.material && gmod.has(p.material)) mods.material = { MaterialOverride: p.material };
 
-        Entities[String(i + 1)] = {
-            Class: 'prop_physics', Model: p.model, Skin: 0, CollisionGroup: 0,
+        const cls = p.class || 'prop_physics';
+        const ent = {
+            Class: cls, Model: p.model, Skin: skin, CollisionGroup: 0,
             Pos: pos, Angle: ang, Frozen: true,
             ColorR: color[0], ColorG: color[1], ColorB: color[2], ColorA: alpha,
             EntityMods: mods,
             PhysicsObjects: { 0: { Pos: pos, Angle: ang, Frozen: true } },
         };
+        // E2 chips: best-effort source embed (AD2/Wire's exact dupe key for this is
+        // undocumented outside the live addon — this is unverified, the app also
+        // hands the user the raw code to paste by hand as a reliable fallback).
+        if (cls === 'gmod_wire_expression2' && typeof p.code === 'string' && p.code) {
+            ent.WireTable = { entextra: { editor: p.code, name: 'expression2' } };
+        }
+        Entities[String(i + 1)] = ent;
         if (weld && i > 0) {
             Constraints[String(ci++)] = { Type: 'Weld', Ent1: i, Ent2: i + 1, Bone1: 0, Bone2: 0, forcelimit: 0 };
         }

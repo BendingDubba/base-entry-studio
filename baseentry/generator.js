@@ -158,6 +158,7 @@ function realizeSlab(slab, tiles, style) {
                 wdims,
                 color: style.color,
                 material: style.material || null,
+                skin: style.skin || 0,
                 role: slab.role,
             });
         }
@@ -190,6 +191,9 @@ function clampInt(v, lo, hi, def) {
  *   holes        number of shooting holes (0..8)
  *   wallColor / doorColor  [r,g,b] 0-255
  *   wallMaterial / doorMaterial  gmod material names (optional)
+ *   wallSkin / doorSkin  model skin index 0-4 (optional, default 0 = "Basic")
+ *   roof         build a ceiling slab (default true)
+ *   reinforced   double up the wall plates for a thicker-looking wall (default false)
  */
 function generateEntry(catalog, opts = {}) {
     const tiles = buildPlateSet(catalog);
@@ -199,6 +203,8 @@ function generateEntry(catalog, opts = {}) {
     const lengthBlocks = clampInt(opts.lengthBlocks, 2, 16, 5);
     const doors = clampInt(opts.doors, 1, opts.solo ? 3 : 2, 2);
     const holes = clampInt(opts.holes, 0, 8, 2);
+    const roof = opts.roof !== false;
+    const reinforced = Boolean(opts.reinforced);
 
     const width = widthCells * CELL_W;    // interior Y span
     const height = heightCells * CELL_W;  // interior Z span
@@ -209,8 +215,10 @@ function generateEntry(catalog, opts = {}) {
     const doorColor = normColor(opts.doorColor, [176, 92, 58]); // clearly different (rule)
     const wallMat = opts.wallMaterial || null;
     const doorMat = opts.doorMaterial || null;
-    const wallStyle = { color: wallColor, material: wallMat };
-    const doorStyle = { color: doorColor, material: doorMat };
+    const wallSkin = clampInt(opts.wallSkin, 0, 4, 0);
+    const doorSkin = clampInt(opts.doorSkin, 0, 4, 0);
+    const wallStyle = { color: wallColor, material: wallMat, skin: wallSkin };
+    const doorStyle = { color: doorColor, material: doorMat, skin: doorSkin };
 
     const halfW = width / 2;
     let props = [];
@@ -221,8 +229,8 @@ function generateEntry(catalog, opts = {}) {
         origin: [0, -halfW, -PLATE_T], U: '+x', V: '+y', Uw: length, Vw: width,
     }, tiles, wallStyle));
 
-    // Ceiling: bottom face at z=height
-    props = props.concat(realizeSlab({
+    // Ceiling: bottom face at z=height (optional)
+    if (roof) props = props.concat(realizeSlab({
         n: 'z', role: 'ceiling',
         origin: [0, -halfW, height], U: '+x', V: '+y', Uw: length, Vw: width,
     }, tiles, wallStyle));
@@ -253,11 +261,20 @@ function generateEntry(catalog, opts = {}) {
         origin: [0, halfW, 0], U: '+x', V: '+z', Uw: length, Vw: height,
         holes: holeCutouts,
     }, tiles, wallStyle));
+    if (reinforced) props = props.concat(realizeSlab({
+        n: 'y', role: 'wall',
+        origin: [0, halfW + PLATE_T, 0], U: '+x', V: '+z', Uw: length, Vw: height,
+        holes: holeCutouts,
+    }, tiles, wallStyle));
 
     // Right wall (-Y)
     props = props.concat(realizeSlab({
         n: 'y', role: 'wall',
         origin: [0, -halfW - PLATE_T, 0], U: '+x', V: '+z', Uw: length, Vw: height,
+    }, tiles, wallStyle));
+    if (reinforced) props = props.concat(realizeSlab({
+        n: 'y', role: 'wall',
+        origin: [0, -halfW - PLATE_T * 2, 0], U: '+x', V: '+z', Uw: length, Vw: height,
     }, tiles, wallStyle));
 
     props = props.concat(holeProps);

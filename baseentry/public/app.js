@@ -145,11 +145,30 @@ function modelGeometry(model) {
     return pr;
 }
 
+// ── tiny dependency-free tween helper ────────────────────────────────
+const tweens = [];
+function easeOutBack(t) { const c = 1.7; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+function tween(duration, onUpdate, onDone, ease) {
+    const t0 = performance.now();
+    const rec = { t0, duration, onUpdate, onDone, ease: ease || easeOutCubic };
+    tweens.push(rec);
+    return rec;
+}
+function updateTweens(now) {
+    for (let i = tweens.length - 1; i >= 0; i--) {
+        const tw = tweens[i];
+        const k = Math.min(1, (now - tw.t0) / tw.duration);
+        tw.onUpdate(tw.ease(k));
+        if (k >= 1) { tw.onDone?.(); tweens.splice(i, 1); }
+    }
+}
+
 function buildMesh(p) {
     const info = infoFor(p.model);
     const geo = new THREE.BoxGeometry(info.w, info.l, info.t);
     const col = new THREE.Color(`rgb(${p.color[0]},${p.color[1]},${p.color[2]})`);
-    const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, metalness: 0.03 });
+    const mat = new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.42, metalness: 0.04, clearcoat: 0.18, clearcoatRoughness: 0.35 });
     if (p.alpha < 255) { mat.transparent = true; mat.opacity = p.alpha / 255; }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = mesh.receiveShadow = true;
@@ -192,6 +211,21 @@ function disposeMesh(id) {
     world.remove(m); meshes.delete(id);
 }
 
+// build + a quick scale-in pop so freshly placed props read as "just landed"
+function popIn(id) {
+    const p = props.find(pp => pp.id === id); if (!p) return;
+    const mesh = buildMesh(p);
+    mesh.scale.setScalar(0.05);
+    tween(220, k => mesh.scale.setScalar(0.05 + 0.95 * k), () => mesh.scale.setScalar(1), easeOutBack);
+    return mesh;
+}
+
+// brief emissive pulse on newly-selected props, on top of the resting highlight
+function pulseSelect(id) {
+    const m = meshes.get(id); if (!m) return;
+    tween(260, k => { m.material.emissiveIntensity = 0.5 + 0.9 * (1 - k); }, () => { m.material.emissiveIntensity = 0.5; }, easeOutCubic);
+}
+
 function rebuildAll() {
     for (const id of [...meshes.keys()]) disposeMesh(id);
     for (const p of props) buildMesh(p);
@@ -202,13 +236,16 @@ function rebuildAll() {
 function applyHideRoof(mesh, p) { if ($('c-hideroof').checked && p.role === 'ceiling') mesh.visible = false; }
 
 // ── selection ───────────────────────────────────────────────────────
+let prevSelected = new Set();
 function refreshSelectionVisual() {
     for (const [id, m] of meshes) {
         const on = selected.has(id);
         m.material.emissive.setHex(on ? 0x2f6fd0 : 0x000000);
         m.material.emissiveIntensity = on ? 0.5 : 0;
         if (m.userData.edges) m.userData.edges.material.color.setHex(on ? 0x2f6fd0 : 0x000000);
+        if (on && !prevSelected.has(id)) pulseSelect(id);
     }
+    prevSelected = new Set(selected);
     updateSelPanel();
     updateGizmo();
     updateStats();
@@ -267,7 +304,11 @@ function updateSelPanel() {
         $('s-mat').value = one.material || '';
         setSwatch('s-matprev', one.material);
         $('s-alpha').value = Math.round((one.alpha / 255) * 100); $('s-alphaval').textContent = Math.round((one.alpha / 255) * 100) + '%';
-        $('s-role').value = one.role || 'detail';
+        $('s-skin').value = one.skin || 0;
+        $('s-role').value = one.role === 'e2chip' || one.class === 'gmod_wire_expression2' ? 'e2chip' : (one.role || 'detail');
+        const isE2 = one.class === 'gmod_wire_expression2';
+        $('e2box').style.display = isE2 ? 'block' : 'none';
+        if (isE2) $('s-e2code').value = one.code || '';
     }
 }
 
@@ -421,15 +462,16 @@ async function ensureModelInfo(model) {
     } catch { /* fall back to default box */ }
     return modelInfo[model];
 }
-async function mountProp(model) {
+async function mountProp(model, extra = {}) {
     await ensureModelInfo(model);
     pushHistory();
     const info = infoFor(model);
     const t = controls.target.clone(); // three
     const src = [t.x, -t.z, Math.max(info.t / 2, t.y)]; // three->source (x, -z, y)
     const snap = (v) => Math.round(v / CELL) * CELL;
-    const p = { id: nextId++, model, pos: [snap(src[0]), snap(src[1]), snap(src[2])], angle: [0, 0, 0], color: [200, 200, 200], alpha: 255, material: null, role: 'detail', group: null };
-    props.push(p); buildMesh(p); selectOnly(p.id); setTool('translate'); updateStats(); toast('mounted ' + model.split('/').pop());
+    const p = Object.assign({ id: nextId++, model, pos: [snap(src[0]), snap(src[1]), snap(src[2])], angle: [0, 0, 0], color: [200, 200, 200], alpha: 255, material: null, skin: 0, role: 'detail', group: null }, extra);
+    props.push(p); popIn(p.id); selectOnly(p.id); setTool('translate'); updateStats(); toast('mounted ' + model.split('/').pop());
+    return p;
 }
 
 // ── groups ──────────────────────────────────────────────────────────
@@ -468,7 +510,7 @@ function computeExportProp(p) {
     const info = infoFor(p.model);
     const off = rotVec(p.angle[0], p.angle[1], p.angle[2], info.center || [0, 0, 0]);
     const aabb = absRotVec(p.angle[0], p.angle[1], p.angle[2], [info.w, info.l, info.t]);
-    return { model: p.model, pos: [p.pos[0] - off[0], p.pos[1] - off[1], p.pos[2] - off[2]], angle: p.angle, color: p.color, alpha: p.alpha, material: p.material, vcenter: p.pos, wdims: aabb };
+    return { model: p.model, pos: [p.pos[0] - off[0], p.pos[1] - off[1], p.pos[2] - off[2]], angle: p.angle, color: p.color, alpha: p.alpha, material: p.material, skin: p.skin || 0, class: p.class || null, code: p.code || null, vcenter: p.pos, wdims: aabb };
 }
 function exportName() {
     const n = ($('exportname').value || '').trim() || buildName || 'base entry';
@@ -533,13 +575,26 @@ function scheduleAutosave() {
     }, 1500);
 }
 setInterval(scheduleAutosave, 30000);
+// non-blocking restore prompt (native confirm() is jarring and can't be dismissed by automation)
+function showRestoreBanner(o) {
+    const when = o.savedAt ? new Date(o.savedAt).toLocaleString() : 'earlier';
+    const bar = document.createElement('div');
+    bar.id = 'restore-banner';
+    bar.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg);padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink);animation:fadein .2s ease';
+    bar.innerHTML = `<span>Restore your previous session? (${o.props.length} props, autosaved ${when})</span>`;
+    const restoreBtn = document.createElement('button'); restoreBtn.className = 'btn'; restoreBtn.style.cssText = 'width:auto;padding:6px 12px'; restoreBtn.textContent = 'Restore';
+    const freshBtn = document.createElement('button'); freshBtn.className = 'btn ghost'; freshBtn.style.cssText = 'width:auto;padding:6px 12px'; freshBtn.textContent = 'Start fresh';
+    restoreBtn.onclick = () => { bar.remove(); loadDupeditObj(o, 'autosave'); };
+    freshBtn.onclick = () => { bar.remove(); generate(); };
+    bar.append(restoreBtn, freshBtn);
+    stage.appendChild(bar);
+}
 function tryRestoreAutosave() {
     let o = null;
     try { o = JSON.parse(localStorage.getItem('be_autosave')); } catch { }
     if (!o || o.format !== 'dupedit' || !Array.isArray(o.props) || !o.props.length) return false;
-    const when = o.savedAt ? new Date(o.savedAt).toLocaleString() : 'earlier';
-    if (!confirm(`Restore your previous session? (${o.props.length} props, autosaved ${when})\n\nCancel starts fresh.`)) return false;
-    return loadDupeditObj(o, 'autosave');
+    showRestoreBanner(o);
+    return true;
 }
 
 // ── generate ────────────────────────────────────────────────────────
@@ -550,8 +605,33 @@ function genOpts() {
         doors: +$('c-doors').value, holes: +$('c-holes').value, solo: $('c-solo').checked,
         wallColor: hexToRgb($('c-wallcolor').value), doorColor: hexToRgb($('c-doorcolor').value),
         wallMaterial: $('c-wallmat').value || null, doorMaterial: $('c-doormat').value || null,
+        wallSkin: +$('c-wallskin').value || 0, doorSkin: +$('c-doorskin').value || 0,
+        roof: $('c-roof').checked, reinforced: $('c-reinforced').checked,
     };
 }
+const STYLE_PRESETS = {
+    basic: { wallColor: '#d6d3cd', doorColor: '#b05c3a', wallSkin: 0, doorSkin: 0 },
+    plastic: { wallColor: '#f0ece2', doorColor: '#c8493f', wallSkin: 1, doorSkin: 1 },
+    steel: { wallColor: '#9aa0a6', doorColor: '#e0a622', wallSkin: 2, doorSkin: 2 },
+    concrete: { wallColor: '#b7b2a6', doorColor: '#3a4a5c', wallSkin: 0, doorSkin: 0, wallMatHint: 'concrete', doorMatHint: 'metal' },
+    wood: { wallColor: '#8a6a4a', doorColor: '#4a3222', wallSkin: 0, doorSkin: 0, wallMatHint: 'wood', doorMatHint: 'wood' },
+};
+function pickMaterial(hint) {
+    if (!hint || !materials.length) return '';
+    const m = materials.find(m => m.name.toLowerCase().includes(hint));
+    return m ? m.name : '';
+}
+function applyStylePreset(name) {
+    const s = STYLE_PRESETS[name]; if (!s) return;
+    $('c-wallcolor').value = s.wallColor; $('c-doorcolor').value = s.doorColor;
+    $('c-wallskin').value = s.wallSkin; $('c-doorskin').value = s.doorSkin;
+    if (s.wallMatHint) setSelVal($('c-wallmat'), pickMaterial(s.wallMatHint));
+    if (s.doorMatHint) setSelVal($('c-doormat'), pickMaterial(s.doorMatHint));
+    document.querySelectorAll('#styleseg button').forEach(b => b.classList.toggle('on', b.dataset.style === name));
+    syncGenSwatches();
+    toast(`style: ${name}`);
+}
+document.querySelectorAll('#styleseg button').forEach(b => b.addEventListener('click', () => applyStylePreset(b.dataset.style)));
 function genLabels() {
     $('v-width').textContent = `${(+$('c-width').value * CELL).toFixed(0)}u`;
     $('v-height').textContent = `${(+$('c-height').value * CELL).toFixed(0)}u`;
@@ -562,7 +642,7 @@ function genLabels() {
 function loadGenerated(opts, signs) {
     const r = window.BaseEntry.generateEntry(catalog, opts);
     pushHistory();
-    props = r.props.map(pr => ({ id: nextId++, model: pr.model, pos: pr.vcenter.slice(), angle: pr.angle.slice(), color: pr.color.slice(), alpha: pr.alpha ?? 255, material: pr.material || null, role: pr.role, group: null }));
+    props = r.props.map(pr => ({ id: nextId++, model: pr.model, pos: pr.vcenter.slice(), angle: pr.angle.slice(), color: pr.color.slice(), alpha: pr.alpha ?? 255, material: pr.material || null, skin: pr.skin || 0, role: pr.role, group: null }));
     if (Array.isArray(signs)) for (const s of signs) { const m = makeSign(s, r.dims); if (m) props.push(m); }
     groups = []; selected = new Set();
     rebuildAll(); renderGroups(); renderRules(r.rules); frame();
@@ -576,7 +656,7 @@ function makeSign(s, dims) {
     const x = Math.max(24, Math.min(dims.length - 24, (s.block || 1) * B));
     const y = s.wall === 'right' ? -half + 2 : half - 2;
     const color = Array.isArray(s.color) && s.color.length >= 3 ? s.color.map(c => Math.max(0, Math.min(255, Math.round(c)))) : (s.kind === 'keypad' ? [40, 120, 200] : [220, 40, 40]);
-    return { id: nextId++, model: 'models/hunter/plates/plate1x1.mdl', pos: [x, y, 55], angle: [0, 0, 90], color, alpha: 255, material: null, role: s.kind === 'keypad' ? 'keypad' : 'sign', group: null };
+    return { id: nextId++, model: 'models/hunter/plates/plate1x1.mdl', pos: [x, y, 55], angle: [0, 0, 90], color, alpha: 255, material: null, skin: 0, role: s.kind === 'keypad' ? 'keypad' : 'sign', group: null };
 }
 
 // ── AI design (Claude API) ──────────────────────────────────────────
@@ -649,6 +729,78 @@ function buildRefs() {
 }
 for (const id of ['c-players', 'c-hitbox', 'c-crouch']) $(id).addEventListener('input', buildRefs);
 
+// ── first-person walkthrough mode ────────────────────────────────────
+// preview-only: no collision against walls, just gravity-free ground-following
+const walk = (() => {
+    const keys = new Set();
+    let yaw = 0, pitch = 0, lastT = 0, savedPos = null, savedTarget = null;
+    const EYE = 68, SPEED = 220, SPRINT = 420;
+    const downRay = new THREE.Raycaster();
+    function onKeyDown(e) { if (e.code === 'Escape') { walk.exit(); return; } keys.add(e.code); }
+    function onKeyUp(e) { keys.delete(e.code); }
+    function onMouseMove(e) {
+        if (document.pointerLockElement !== renderer.domElement) return;
+        yaw -= e.movementX * 0.0022;
+        pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * 0.0022));
+    }
+    function onLockChange() { if (document.pointerLockElement !== renderer.domElement && walk.active) walk.exit(); }
+    const walk = {
+        active: false,
+        enter() {
+            if (walk.active) return;
+            savedPos = camera.position.clone(); savedTarget = controls.target.clone();
+            const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+            yaw = Math.atan2(-dir.x, -dir.z); pitch = Math.asin(Math.max(-1, Math.min(1, dir.y)));
+            controls.enabled = false;
+            walk.active = true; lastT = performance.now();
+            $('btn-walk').classList.add('on'); $('walk-hint').style.display = 'block';
+            const lockReq = renderer.domElement.requestPointerLock();
+            if (lockReq && lockReq.catch) lockReq.catch(() => toast('mouse look unavailable here — WASD still works'));
+            window.addEventListener('keydown', onKeyDown);
+            window.addEventListener('keyup', onKeyUp);
+            window.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('pointerlockchange', onLockChange);
+        },
+        exit() {
+            if (!walk.active) return;
+            walk.active = false;
+            controls.enabled = true;
+            $('btn-walk').classList.remove('on'); $('walk-hint').style.display = 'none';
+            if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+            window.removeEventListener('keydown', onKeyDown);
+            window.removeEventListener('keyup', onKeyUp);
+            window.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('pointerlockchange', onLockChange);
+            keys.clear();
+            flyTo(savedTarget, savedPos);
+        },
+        toggle() { walk.active ? walk.exit() : walk.enter(); },
+        tick() {
+            const now = performance.now(); const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+            let dx = 0, dz = 0;
+            if (keys.has('KeyW')) dz -= 1;
+            if (keys.has('KeyS')) dz += 1;
+            if (keys.has('KeyA')) dx -= 1;
+            if (keys.has('KeyD')) dx += 1;
+            if (dx || dz) {
+                const len = Math.hypot(dx, dz); dx /= len; dz /= len;
+                const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? SPRINT : SPEED;
+                const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
+                const fwdX = -sinY, fwdZ = -cosY, rightX = cosY, rightZ = -sinY;
+                camera.position.x += (fwdX * -dz + rightX * dx) * speed * dt;
+                camera.position.z += (fwdZ * -dz + rightZ * dx) * speed * dt;
+            }
+            downRay.set(new THREE.Vector3(camera.position.x, 4000, camera.position.z), new THREE.Vector3(0, -1, 0));
+            const hits = downRay.intersectObjects([...meshes.values()], false);
+            camera.position.y = (hits.length ? hits[0].point.y : 0) + EYE;
+            const look = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+            controls.target.copy(camera.position).add(look);
+        },
+    };
+    return walk;
+})();
+$('btn-walk').addEventListener('click', () => walk.toggle());
+
 // ── views ───────────────────────────────────────────────────────────
 function bounds() {
     const b = new THREE.Box3();
@@ -656,15 +808,25 @@ function bounds() {
     if (b.isEmpty()) b.setFromObject(world);
     return { c: b.getCenter(new THREE.Vector3()), s: b.getSize(new THREE.Vector3()), b };
 }
-function frame() { const { c, s } = bounds(); const r = Math.max(s.x, s.y, s.z, 60); controls.target.copy(c); camera.position.copy(c.clone().add(new THREE.Vector3(1, 0.7, 1).normalize().multiplyScalar(r * 1.9))); }
+// animate the camera between shots instead of snapping — cancels any in-flight camera tween first
+let camTweenTag = null;
+function flyTo(targetPos, camPos) {
+    if (camTweenTag) { const i = tweens.indexOf(camTweenTag); if (i >= 0) tweens.splice(i, 1); }
+    const t0 = controls.target.clone(), p0 = camera.position.clone();
+    camTweenTag = tween(420, k => {
+        controls.target.lerpVectors(t0, targetPos, k);
+        camera.position.lerpVectors(p0, camPos, k);
+    }, () => { camTweenTag = null; }, easeOutCubic);
+}
+function frame() { const { c, s } = bounds(); const r = Math.max(s.x, s.y, s.z, 60); flyTo(c, c.clone().add(new THREE.Vector3(1, 0.7, 1).normalize().multiplyScalar(r * 1.9))); }
 function setView(v) {
     const { c, s } = bounds(); const r = Math.max(s.x, s.y, s.z, 60);
     const dirs = { iso: [1, 0.7, 1], front: [0, 0.12, 1.6], side: [1.6, 0.12, 0], top: [0.01, 1, 0.01] };
     const d = new THREE.Vector3(...(dirs[v] || dirs.iso)).normalize();
-    controls.target.copy(c); camera.position.copy(c.clone().add(d.multiplyScalar(r * 1.9)));
+    flyTo(c, c.clone().add(d.multiplyScalar(r * 1.9)));
 }
-document.querySelectorAll('#views button').forEach(b => b.addEventListener('click', () => setView(b.dataset.v)));
-function focusSel() { if (!selected.size) return frame(); const c = [0, 0, 0]; let n = 0; for (const id of selected) { const p = props.find(pp => pp.id === id); if (p) { c[0] += p.pos[0]; c[1] += p.pos[1]; c[2] += p.pos[2]; n++; } } const t = new THREE.Vector3(c[0] / n, c[2] / n, -c[1] / n); const off = camera.position.clone().sub(controls.target); controls.target.copy(t); camera.position.copy(t.clone().add(off.setLength(220))); }
+document.querySelectorAll('#views button[data-v]').forEach(b => b.addEventListener('click', () => setView(b.dataset.v)));
+function focusSel() { if (!selected.size) return frame(); const c = [0, 0, 0]; let n = 0; for (const id of selected) { const p = props.find(pp => pp.id === id); if (p) { c[0] += p.pos[0]; c[1] += p.pos[1]; c[2] += p.pos[2]; n++; } } const t = new THREE.Vector3(c[0] / n, c[2] / n, -c[1] / n); const off = camera.position.clone().sub(controls.target); flyTo(t, t.clone().add(off.setLength(220))); }
 
 // ── HUD / toast / help ──────────────────────────────────────────────
 let toastT;
@@ -708,6 +870,7 @@ function comboFromEvent(e) {
 }
 let rebinding = null;
 window.addEventListener('keydown', (e) => {
+    if (walk.active) return; // WASD etc. belong to walk mode while it's active
     const tag = (e.target.tagName || '').toLowerCase();
     if (rebinding) { e.preventDefault(); if (e.key !== 'Escape') { binds[rebinding] = comboFromEvent(e); localStorage.setItem('be_binds', JSON.stringify(binds)); } rebinding = null; renderKeys(); return; }
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
@@ -761,6 +924,15 @@ $('s-color').addEventListener('input', () => editOne(p => { p.color = hexToRgb($
 $('s-mat').addEventListener('input', () => { setSwatch('s-matprev', $('s-mat').value || null); editOne(p => { p.material = $('s-mat').value || null; }); });
 $('s-alpha').addEventListener('input', () => { $('s-alphaval').textContent = $('s-alpha').value + '%'; editOne(p => { p.alpha = Math.round(+$('s-alpha').value / 100 * 255); }); });
 $('s-role').addEventListener('input', () => editOne(p => { p.role = $('s-role').value; }));
+$('s-skin').addEventListener('input', () => editOne(p => { p.skin = +$('s-skin').value || 0; }));
+$('s-e2code').addEventListener('input', () => {
+    if (selected.size !== 1) return; const p = props.find(pp => pp.id === [...selected][0]); if (!p) return;
+    p.code = $('s-e2code').value; scheduleAutosave();
+});
+$('btn-copy-e2').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('s-e2code').value); toast('E2 code copied'); }
+    catch { toast('could not copy — select the text manually'); }
+});
 for (const ax of ['x', 'y', 'z']) $('s-p' + ax).addEventListener('change', () => editOne(p => { p.pos[{ x: 0, y: 1, z: 2 }[ax]] = +$('s-p' + ax).value; }));
 for (const [i, k] of [['p', 0], ['y', 1], ['r', 2]]) $('s-a' + i).addEventListener('change', () => editOne(p => { p.angle[k] = +$('s-a' + i).value; }));
 function editOne(fn) {
@@ -840,16 +1012,36 @@ function renderLibPlates(f) {
     const items = Object.values(modelInfo).filter(i => i.cat !== 'prop' && i.name.includes(f)).slice(0, 200);
     for (const i of items) modelRow(el, i.model, `${i.name}  ${i.w.toFixed(0)}×${i.l.toFixed(0)}`);
 }
+const LIB_CATEGORIES = {
+    furniture: ['chair', 'couch', 'table', 'bed', 'sofa', 'shelf', 'cabinet', 'dresser', 'furniture'],
+    light: ['lamp', 'light', 'chandelier', 'candle'],
+    computer: ['computer', 'monitor', 'keyboard', 'tv', 'radio', 'phone', 'console'],
+    crate: ['crate', 'box', 'locker', 'barrel', 'container', 'cabinet'],
+    plant: ['plant', 'tree', 'flower', 'rock', 'pottery', 'vase'],
+};
+let libCategory = '';
+async function fetchModels(q) {
+    try { return (await (await fetch('/api/models?q=' + encodeURIComponent(q) + '&limit=200')).json()).models || []; }
+    catch { return null; }
+}
 async function renderLibProps(f) {
     const el = $('liblist');
-    if (f.length < 2) { el.innerHTML = '<div class="hint" style="padding:6px">type 2+ letters to search game props…</div>'; return; }
-    el.innerHTML = '<div class="hint" style="padding:6px">searching…</div>';
-    try {
-        const out = await (await fetch('/api/models?q=' + encodeURIComponent(f) + '&limit=200')).json();
-        el.innerHTML = '';
-        if (!out.models.length) return void (el.innerHTML = '<div class="hint" style="padding:6px">no props found</div>');
-        for (const m of out.models) modelRow(el, m, m.replace('models/', '').replace('.mdl', ''));
-    } catch { el.innerHTML = '<div class="hint" style="padding:6px">search failed</div>'; }
+    let models;
+    if (libCategory) {
+        el.innerHTML = '<div class="hint" style="padding:6px">searching…</div>';
+        const sets = await Promise.all(LIB_CATEGORIES[libCategory].map(fetchModels));
+        if (sets.some(s => s === null)) { el.innerHTML = '<div class="hint" style="padding:6px">search failed</div>'; return; }
+        const merged = [...new Set(sets.flat())].sort();
+        models = f ? merged.filter(m => m.toLowerCase().includes(f)) : merged;
+    } else {
+        if (f.length < 2) { el.innerHTML = '<div class="hint" style="padding:6px">type 2+ letters to search game props…</div>'; return; }
+        el.innerHTML = '<div class="hint" style="padding:6px">searching…</div>';
+        models = await fetchModels(f);
+        if (models === null) { el.innerHTML = '<div class="hint" style="padding:6px">search failed</div>'; return; }
+    }
+    el.innerHTML = '';
+    if (!models.length) return void (el.innerHTML = '<div class="hint" style="padding:6px">no props found</div>');
+    for (const m of models.slice(0, 200)) modelRow(el, m, m.replace('models/', '').replace('.mdl', ''));
 }
 function renderLibMaterials(f) {
     const el = $('liblist'); el.innerHTML = '';
@@ -887,13 +1079,84 @@ $('libsearch').addEventListener('input', () => renderLib($('libsearch').value));
 document.querySelectorAll('#libseg button').forEach(b => b.addEventListener('click', () => {
     libMode = b.dataset.lib;
     document.querySelectorAll('#libseg button').forEach(x => x.classList.toggle('on', x === b));
-    $('libsearch').placeholder = { plates: 'search plates…', props: 'search all game props…', materials: 'search materials…', favs: 'search favourites…' }[libMode];
+    $('libcats').style.display = libMode === 'props' ? 'flex' : 'none';
+    $('libsearch').placeholder = { plates: 'search plates…', props: 'search all game props… (or pick a category)', materials: 'search materials…', favs: 'search favourites…' }[libMode];
     $('libhint').textContent = {
         materials: 'Click a material to apply it to the selected props.',
         favs: 'Props mount at the view centre; materials apply to the selection.',
     }[libMode] || 'Click to add at the view centre; it spawns selected. ☆ saves a favourite.';
     $('libsearch').value = ''; renderLib('');
 }));
+document.querySelectorAll('#libcats button').forEach(b => b.addEventListener('click', () => {
+    libCategory = b.dataset.cat;
+    document.querySelectorAll('#libcats button').forEach(x => x.classList.toggle('on', x === b));
+    renderLib($('libsearch').value);
+}));
+
+// ── quick add: curated, verified real props for fast interior decorating ──
+const QUICK_ADD_ITEMS = [
+    { label: 'Chair', ic: 'Ch', model: 'models/nova/chair_plastic01.mdl' },
+    { label: 'Couch', ic: 'Co', model: 'models/props_c17/furniturecouch001a.mdl' },
+    { label: 'Shelf', ic: 'Sh', model: 'models/props_c17/furnitureshelf001b.mdl' },
+    { label: 'Fridge', ic: 'Fr', model: 'models/props_c17/furniturefridge001a.mdl' },
+    { label: 'Sink', ic: 'Sk', model: 'models/props_interiors/sinkkitchen01a.mdl' },
+    { label: 'Cabinet', ic: 'Cb', model: 'models/props_interiors/furniture_cabinetdrawer01a.mdl' },
+    { label: 'Cupboard', ic: 'Cu', model: 'models/props_c17/furniturecupboard001a.mdl' },
+    { label: 'Computer', ic: 'PC', model: 'models/props_c17/computer01_keyboard.mdl' },
+    { label: 'Monitor', ic: 'Mn', model: 'models/props_combine/combine_intmonitor001.mdl' },
+    { label: 'Lamp', ic: 'Lp', model: 'models/maxofs2d/lamp_projector.mdl' },
+    { label: 'Clock', ic: 'Cl', model: 'models/props_trainstation/clock01.mdl' },
+    { label: 'Crate', ic: 'Cr', model: 'models/props_junk/wood_crate002a.mdl' },
+];
+function renderQuickAdd() {
+    const el = $('quickadd'); el.innerHTML = '';
+    for (const it of QUICK_ADD_ITEMS) {
+        const b = document.createElement('button'); b.title = it.model;
+        b.innerHTML = `<span class="qi">${it.ic}</span><span>${it.label}</span>`;
+        b.onclick = () => mountProp(it.model);
+        el.appendChild(b);
+    }
+}
+
+// ── E2 chip spawning ────────────────────────────────────────────────
+const E2_STARTER = `@name New Chip
+@inputs
+@outputs
+@persist
+@trigger none
+@strict
+
+# claude skill made by ax0rz0
+
+if (first() | duped()) {
+    # one-time setup goes here
+}
+`;
+$('btn-spawn-e2').addEventListener('click', () => {
+    mountProp('models/beacon/wire_expression2.mdl', { role: 'e2chip', class: 'gmod_wire_expression2', code: E2_STARTER });
+});
+
+// ── guided tour ─────────────────────────────────────────────────────
+const TOUR_STEPS = [
+    { title: 'Welcome to Base Entry Studio', body: 'This designs rule-compliant GMod DarkRP base entrances and full interiors, then exports straight to Advanced Duplicator 2 — no game needed while you build.' },
+    { title: 'Generate', body: 'Start on the GENERATE tab: set dimensions, doors, shooting holes, and pick a STYLE preset (or your own colour/material/finish). Click "Generate entry" to build it.' },
+    { title: 'Edit & decorate', body: 'Switch to EDIT to mount plates, any GMod prop, or the QUICK ADD interior palette. Drag the gizmo to move/rotate, and use the material library to re-skin anything you select.' },
+    { title: 'Wiremod & walkthrough', body: 'Spawn an Expression 2 chip from the WIREMOD card and write its code right in the Properties panel. Hit the WALK button top-right to step inside your base first-person — WASD + mouse look.' },
+    { title: 'Export', body: 'When it looks right, name it and hit "Export to GMod (AD2)" at the bottom — it saves straight into your GMod install, or downloads the .txt if GMod isn\'t on this machine.' },
+];
+let tourStep = 0;
+function renderTourStep() {
+    const s = TOUR_STEPS[tourStep];
+    $('tour-title').textContent = s.title;
+    $('tour-body').textContent = s.body;
+    $('tour-step').textContent = `${tourStep + 1} / ${TOUR_STEPS.length}`;
+    $('tour-next').textContent = tourStep === TOUR_STEPS.length - 1 ? 'Done' : 'Next';
+}
+function startTour() { tourStep = 0; renderTourStep(); $('tour').classList.add('show'); }
+function endTour() { $('tour').classList.remove('show'); localStorage.setItem('be_tour_seen', '1'); }
+$('tour-next').addEventListener('click', () => { if (tourStep >= TOUR_STEPS.length - 1) return endTour(); tourStep++; renderTourStep(); });
+$('tour-skip').addEventListener('click', endTour);
+$('btn-tour').addEventListener('click', startTour);
 
 // import an AdvDupe2 dupe file into the editor
 $('btn-import').addEventListener('click', () => $('import-file').click());
@@ -923,7 +1186,7 @@ function resize() { const w = stage.clientWidth || 800, h = stage.clientHeight |
 new ResizeObserver(resize).observe(stage); window.addEventListener('resize', resize); resize();
 for (const t of [0, 60, 200, 600]) setTimeout(resize, t);
 let running = true;
-function loop() { requestAnimationFrame(loop); controls.update(); if (running) renderer.render(scene, camera); }
+function loop(now) { requestAnimationFrame(loop); updateTweens(now || performance.now()); if (walk.active) walk.tick(); controls.update(); if (running) renderer.render(scene, camera); }
 requestAnimationFrame(loop);
 window.__be = { pause() { running = false; renderer.render(scene, camera); }, resume() { running = true; }, renderer, camera, scene, world, resize, setRoleVisible(role, vis) { for (const p of props) if (p.role === role) { const m = meshes.get(p.id); if (m) m.visible = vis; } } };
 
@@ -948,10 +1211,11 @@ async function boot() {
     } catch { /* offline */ }
     $('theme-toggle').addEventListener('click', () => applyTheme(!document.body.classList.contains('dark')));
     if (localStorage.getItem('be_theme') === 'dark') applyTheme(true);
-    loadBinds(); renderKeys(); renderLib(); renderGroups();
+    loadBinds(); renderKeys(); renderLib(); renderGroups(); renderQuickAdd();
     $('exportname').value = buildName;
     if (!tryRestoreAutosave()) generate();
     undoStack = []; redoStack = [];
     setView('iso'); hud();
+    if (!localStorage.getItem('be_tour_seen')) startTour();
 }
 boot();

@@ -156,6 +156,20 @@
   #help td:first-child { font-family:'JetBrains Mono',Consolas,monospace; color:var(--accent); white-space:nowrap; width:130px; border-radius: 6px 0 0 6px; }
   #help td:last-child { border-radius: 0 6px 6px 0; }
   #help .close { margin-top:16px; }
+  /* style presets / category chips / quick add */
+  #styleseg button.on, #libcats button.on { background: var(--accent-grad); color: var(--btntext); border-color: transparent; }
+  #libcats button, #styleseg button { transition: transform .12s ease, background-color .12s ease; }
+  #libcats button:active, #styleseg button:active { transform: scale(.95); }
+  #quickadd button { display:flex; flex-direction:column; align-items:center; gap:4px; border:1px solid var(--line); background:var(--panel2); border-radius:9px; padding:8px 4px; font-size:9.5px; color:var(--soft); transition: box-shadow .15s ease, transform .12s ease, border-color .15s ease; }
+  #quickadd button:hover { box-shadow: var(--shadow-sm); border-color: var(--accent); color: var(--ink); transform: translateY(-1px); }
+  #quickadd button .qi { font-size:18px; }
+  /* walk mode */
+  #btn-walk.on { background: var(--accent-grad); color: var(--btntext); border-color: transparent; }
+  /* tour overlay (reuses #help visual language) */
+  #tour { position:absolute; inset:0; background:rgba(15,12,8,.5); backdrop-filter: blur(3px); display:none; align-items:center; justify-content:center; z-index:25; }
+  #tour.show { display:flex; animation: fadein .18s ease; }
+  #tour .box { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:22px 26px; max-width:420px; box-shadow: var(--shadow-lg); }
+  #tour h2 { font-size:17px; margin-bottom:8px; background: var(--accent-grad); -webkit-background-clip: text; background-clip: text; color: transparent; display:inline-block; }
 </style>
 </head>
 <body>
@@ -163,6 +177,7 @@
     <div id="brand" style="display:flex;align-items:flex-start;gap:9px">
       <img src="logo.svg" alt="" style="width:34px;height:34px;border-radius:8px;flex:none">
       <div style="flex:1"><h1>BASE ENTRY STUDIO</h1><div class="sub">Generate rule-compliant GMod entrances, then edit by hand.</div></div>
+      <button id="btn-tour" title="guided tour" style="border:1px solid var(--line);background:var(--panel2);color:var(--soft);border-radius:7px;font-size:13px;padding:3px 8px;margin-right:5px">?</button>
       <button id="theme-toggle" title="toggle dark mode" style="border:1px solid var(--line);background:var(--panel2);color:var(--soft);border-radius:7px;font-size:13px;padding:3px 8px">◐</button>
     </div>
     <div id="tabs">
@@ -186,6 +201,8 @@
         <div class="row"><label>Interior width</label><input type="range" id="c-width" min="6" max="12" value="8"><span class="val" id="v-width"></span></div>
         <div class="row"><label>Interior height</label><input type="range" id="c-height" min="8" max="14" value="9"><span class="val" id="v-height"></span></div>
         <div class="row"><label>Length (blocks)</label><input type="range" id="c-length" min="2" max="16" value="5"><span class="val" id="v-length"></span></div>
+        <div class="row"><label>Roof</label><input type="checkbox" id="c-roof" checked></div>
+        <div class="row"><label>Reinforced walls (double plates)</label><input type="checkbox" id="c-reinforced"></div>
       </div>
       <div class="card">
         <h3>DEFENSE</h3>
@@ -196,10 +213,22 @@
       <div class="card">
         <h3>MATERIALS</h3>
         <div id="gmodline">checking GMod…</div>
+        <div class="row" style="align-items:flex-start"><label style="padding-top:4px">Style preset</label>
+          <div id="styleseg" style="flex:1.4;display:flex;flex-wrap:wrap;gap:5px">
+            <button class="btn ghost" data-style="basic" style="flex:none;padding:5px 9px;font-size:11px">Basic</button>
+            <button class="btn ghost" data-style="plastic" style="flex:none;padding:5px 9px;font-size:11px">Plastic</button>
+            <button class="btn ghost" data-style="steel" style="flex:none;padding:5px 9px;font-size:11px">Steel</button>
+            <button class="btn ghost" data-style="concrete" style="flex:none;padding:5px 9px;font-size:11px">Concrete</button>
+            <button class="btn ghost" data-style="wood" style="flex:none;padding:5px 9px;font-size:11px">Wood</button>
+          </div>
+        </div>
+        <div class="hint" style="margin-top:0;margin-bottom:9px">Presets set colour + material + finish together. If the finish looks wrong in-game, adjust it below — the exact skin depends on your installed prop pack.</div>
         <div class="row"><label>Wall colour</label><input type="color" id="c-wallcolor" value="#d6d3cd"></div>
         <div class="row"><label>Wall material</label><img class="swatch empty" id="wallmat-prev" alt=""><select id="c-wallmat"><option value="">(none)</option></select></div>
+        <div class="row"><label>Wall finish (skin)</label><select id="c-wallskin"><option value="0">0 · Basic</option><option value="1">1 · Plastic</option><option value="2">2 · Steel</option><option value="3">3</option><option value="4">4</option></select></div>
         <div class="row"><label>Door colour</label><input type="color" id="c-doorcolor" value="#b05c3a"></div>
         <div class="row"><label>Door material</label><img class="swatch empty" id="doormat-prev" alt=""><select id="c-doormat"><option value="">(none)</option></select></div>
+        <div class="row"><label>Door finish (skin)</label><select id="c-doorskin"><option value="0">0 · Basic</option><option value="1">1 · Plastic</option><option value="2">2 · Steel</option><option value="3">3</option><option value="4">4</option></select></div>
       </div>
       <button class="btn" id="btn-generate">Generate entry ↺</button>
       <div class="hint">Generating replaces the current build. Then switch to EDIT to tweak by hand.</div>
@@ -223,9 +252,27 @@
       <div class="card">
         <h3>MOUNT PROP</h3>
         <div class="seg" id="libseg"><button data-lib="plates" class="on">Plates</button><button data-lib="props">Props</button><button data-lib="materials">Mats</button><button data-lib="favs" title="favourites">★</button></div>
+        <div id="libcats" style="display:none;flex-wrap:wrap;gap:5px;margin-bottom:8px">
+          <button class="btn ghost" data-cat="" style="flex:none;padding:4px 8px;font-size:10px">All</button>
+          <button class="btn ghost" data-cat="furniture" style="flex:none;padding:4px 8px;font-size:10px">Furniture</button>
+          <button class="btn ghost" data-cat="light" style="flex:none;padding:4px 8px;font-size:10px">Lighting</button>
+          <button class="btn ghost" data-cat="computer" style="flex:none;padding:4px 8px;font-size:10px">Electronics</button>
+          <button class="btn ghost" data-cat="crate" style="flex:none;padding:4px 8px;font-size:10px">Storage</button>
+          <button class="btn ghost" data-cat="plant" style="flex:none;padding:4px 8px;font-size:10px">Decor</button>
+        </div>
         <input type="text" id="libsearch" placeholder="search plates…">
         <div id="liblist"></div>
         <div class="hint" id="libhint">Click to add at the view centre; it spawns selected.</div>
+      </div>
+      <div class="card" id="quickadd-card">
+        <h3>QUICK ADD — INTERIOR</h3>
+        <div id="quickadd" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px"></div>
+        <div class="hint">One click drops a real prop at the view centre — furnish the interior without typing searches.</div>
+      </div>
+      <div class="card">
+        <h3>WIREMOD</h3>
+        <button class="btn ghost" id="btn-spawn-e2">Spawn Expression 2 chip</button>
+        <div class="hint">Places an E2 chip. Select it to write/edit its code in the Properties panel.</div>
       </div>
       <div class="card">
         <h3>IMPORT / OUTPUT</h3>
@@ -285,12 +332,27 @@
     <div id="hud"></div>
     <div id="views">
       <button data-v="iso">ISO</button><button data-v="front">FRONT</button><button data-v="side">SIDE</button><button data-v="top">TOP</button>
+      <button id="btn-walk" title="walk through your base first-person">WALK</button>
+    </div>
+    <div id="walk-hint" style="display:none;position:absolute;bottom:18px;left:50%;transform:translateX(-50%);font-size:11px;font-family:'JetBrains Mono',Consolas,monospace;color:var(--soft);background:var(--glass2);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:9px;padding:7px 14px;pointer-events:none">
+      WASD move · mouse look · Shift sprint · Esc to exit
     </div>
     <div id="toast"></div>
     <div id="help"><div class="box">
       <h2>Controls</h2>
       <table id="helptable"></table>
       <button class="btn close" id="help-close">Close (H)</button>
+    </div></div>
+    <div id="tour"><div class="box" id="tour-box">
+      <h2 id="tour-title"></h2>
+      <p id="tour-body" style="font-size:12.5px;line-height:1.6;color:var(--ink);margin-bottom:6px"></p>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px">
+        <span id="tour-step" class="hint" style="margin:0"></span>
+        <div class="btnrow" style="width:auto">
+          <button class="btn ghost" id="tour-skip">Skip</button>
+          <button class="btn" id="tour-next">Next</button>
+        </div>
+      </div>
     </div></div>
   </main>
 
@@ -309,7 +371,14 @@
         <div class="row"><label>Colour</label><input type="color" id="s-color"></div>
         <div class="row"><label>Material</label><img class="swatch empty" id="s-matprev" alt=""><input list="matlist" id="s-mat" placeholder="type to search…" style="flex:1.6"><datalist id="matlist"></datalist></div>
         <div class="row"><label>Opacity</label><input type="range" id="s-alpha" min="0" max="100" value="100"><span class="val" id="s-alphaval"></span></div>
-        <div class="row"><label>Role tag</label><select id="s-role"><option>wall</option><option>floor</option><option>ceiling</option><option>fading_door</option><option>shooting_window</option><option>keypad</option><option>sign</option><option>detail</option></select></div>
+        <div class="row"><label>Finish (skin)</label><select id="s-skin"><option value="0">0 · Basic</option><option value="1">1 · Plastic</option><option value="2">2 · Steel</option><option value="3">3</option><option value="4">4</option></select></div>
+        <div class="row"><label>Role tag</label><select id="s-role"><option>wall</option><option>floor</option><option>ceiling</option><option>fading_door</option><option>shooting_window</option><option>keypad</option><option>sign</option><option>detail</option><option value="e2chip">e2chip</option></select></div>
+        <div id="e2box" style="display:none">
+          <div class="row" style="align-items:flex-start"><label style="padding-top:2px">E2 code</label></div>
+          <textarea id="s-e2code" rows="10" spellcheck="false" style="width:100%;border:1px solid var(--line);border-radius:7px;padding:8px;font-size:11px;font-family:'JetBrains Mono',Consolas,monospace;resize:vertical;background:var(--panel2);color:var(--ink)"></textarea>
+          <button class="btn ghost" id="btn-copy-e2" style="margin-top:6px">Copy code to clipboard</button>
+          <div class="hint">The chip is exported with this code attempted-embedded, but the exact AdvDupe2/Wire format for auto-loading E2 source isn't guaranteed across versions — if the chip spawns blank in-game, paste from the clipboard instead.</div>
+        </div>
       </div>
     </div>
   </aside>
